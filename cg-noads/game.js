@@ -51,6 +51,30 @@ let audioAway=false;
 function wakeAudio(){if(!AC)return;if(AC.state==='running'&&!audioAway)return;
   if(audioAway&&AC.state!=='running'){try{const p=AC.close();if(p&&p.catch)p.catch(()=>{})}catch(e){}AC=null;rainNode=null;initAudio();if(AC&&master)cgApplyGain();try{if(S&&S.started)setRain(rainy())}catch(e){}}
   audioAway=false;if(AC&&AC.state!=='running'){const c=AC;c.resume().catch(()=>{});setTimeout(()=>{if(AC===c&&c.state!=='running')audioAway=true},500)}}
+/* ---------- 배경음악 (수노 곡) ---------- */
+const MUS={el:{},g:{},cur:{},want:{},mg:null,unlocked:false,last:'',ctx:null,out:null,on:true,vol:.7};
+try{const o=localStorage.getItem('nanpa_mus');if(o!==null)MUS.on=o!=='0';const v=localStorage.getItem('nanpa_musvol');if(v!==null)MUS.vol=Math.max(0,Math.min(1,+v));if(localStorage.getItem('nanpa_sfx')==='0')muted=true}catch(e){}
+const MUS_BASE=((document.currentScript&&document.currentScript.src)||location.href).replace(/[?#].*$/,'').replace(/[^/]*$/,'');
+const MUS_SRC={day:[MUS_BASE+'day.mp3',.55],danger:[MUS_BASE+'danger.mp3',.5]};
+function musCtx(){if(MUS.ctx)return MUS.ctx;try{const c=new (window.AudioContext||window.webkitAudioContext)();const o=c.createGain();o.gain.value=MUS.vol;o.connect(c.destination);MUS.ctx=c;MUS.out=o}catch(e){MUS.ctx=null}return MUS.ctx}
+function musEl(k){if(!MUS.el[k]){const a=new Audio();a.crossOrigin='anonymous';a.loop=true;a.preload='auto';a.src=MUS_SRC[k][0];MUS.el[k]=a;MUS.cur[k]=0;const c=musCtx();
+    if(c){try{const src=c.createMediaElementSource(a),g=c.createGain();g.gain.value=0;src.connect(g).connect(MUS.out);MUS.g[k]=g}catch(e){a.volume=0}}else a.volume=0}
+  return MUS.el[k]}
+function musSetVol(v){MUS.vol=v;if(MUS.out)MUS.out.gain.value=cgMutedNow()?0:v;try{localStorage.setItem('nanpa_musvol',String(v))}catch(e){}}
+function musSetOn(on){MUS.on=on;try{localStorage.setItem('nanpa_mus',on?'1':'0')}catch(e){}musicTick()}
+function musicWhich(){try{if(!S||!S.started||S.over)return '';if(S.weather==='storm'||MUS.mg==='boar'||S.health<=25)return 'danger';return 'day'}catch(e){return ''}}
+function musicTick(){if(!MUS.unlocked)return;const w=!MUS.on||MUS.vol<=0||document.hidden||cgMutedNow()?'':musicWhich();MUS.last=w;
+  const night=(()=>{try{return S.hour>=20||S.hour<5}catch(e){return false}})();
+  for(const k in MUS_SRC){let t=0;if(k===w)t=MUS_SRC[k][1]*(k==='day'&&night?.6:1);MUS.want[k]=t;
+    if(t>0){const a=musEl(k);if(MUS.ctx&&MUS.ctx.state!=='running')MUS.ctx.resume().catch(()=>{});if(a.paused){const p=a.play();if(p&&p.catch)p.catch(()=>{})}}}}
+setInterval(()=>{for(const k in MUS.el){const a=MUS.el[k],t=MUS.want[k]||0;let c=MUS.cur[k];c+=Math.max(-.04,Math.min(.04,t-c));if(Math.abs(t-c)<.005)c=t;MUS.cur[k]=c;
+  try{if(MUS.g[k])MUS.g[k].gain.value=c;else a.volume=Math.max(0,Math.min(1,c*MUS.vol))}catch(e){}if(t===0&&c===0&&!a.paused)a.pause()}},100);
+setInterval(musicTick,1000);
+/* 다른 앱에 다녀와서 음악 소리가 안 살아나면 처음부터 새로 만든다 */
+function musWake(){const c=MUS.ctx;if(!c||c.state==='running')return;c.resume().catch(()=>{});setTimeout(()=>{if(MUS.ctx!==c||c.state==='running')return;
+  for(const k in MUS.el){try{MUS.el[k].pause();MUS.el[k].src=''}catch(e){}}MUS.el={};MUS.g={};MUS.cur={};try{c.close()}catch(e){}MUS.ctx=null;MUS.out=null;musicTick()},500)}
+['pointerdown','touchend','keydown'].forEach(ev=>document.addEventListener(ev,()=>{MUS.unlocked=true;musWake();musicTick()},{passive:true}));
+document.addEventListener('visibilitychange',()=>{if(document.hidden){for(const k in MUS.el){MUS.want[k]=0;MUS.cur[k]=0;if(MUS.g[k])MUS.g[k].gain.value=0;MUS.el[k].pause()}}else musicTick()});
 document.addEventListener('visibilitychange',()=>{if(document.hidden){audioAway=true}else if(AC){AC.resume().then(()=>{if(AC&&AC.state==='running')audioAway=false}).catch(()=>{})}});
 ['pointerdown','touchend','keydown'].forEach(ev=>document.addEventListener(ev,wakeAudio,true));
 const SFX={
@@ -89,7 +113,7 @@ const SFX={
   crackle(){const t=AC.currentTime;nz(t,.02+R()*.03,{type:'highpass',f:2000+R()*3000,g:.04+R()*.09})}
 };
 function cgMutedNow(){return !!(window.NanpaCG&&window.NanpaCG.muteAudio)}
-function cgApplyGain(){if(master)master.gain.value=(muted||cgMutedNow())?0:.8}
+function cgApplyGain(){const m=cgMutedNow();if(master)master.gain.value=(muted||m)?0:.8;try{if(MUS.out)MUS.out.gain.value=m?0:MUS.vol}catch(e){}}
 function sfx(n){if(AC&&!muted&&!cgMutedNow()&&SFX[n]){try{SFX[n]()}catch(e){}}}
 
 /* ---------- 게임 상태 ---------- */
@@ -585,7 +609,7 @@ function catchMark(k,x,z,kind){const g=grp(x,z);const b=new T.Group();g.add(b);
 /* ===== 미니게임 ===== */
 const MGIDS={fish:'fish',fishL:'fish',rabbit:'rabbit',boar:'boar',drive:'lizard'};
 function mg(p){if(S._mg===true||S._mg===false){const r=S._mg;S._mg=null;return r}return chance(p)}
-function playMG(kind,p){return new Promise(res=>{
+function playMG(kind,p){MUS.mg=kind;musicTick();return new Promise(res0=>{const res=r=>{MUS.mg=null;musicTick();res0(r)};
   const ov=document.createElement('div');ov.className='mg';ov.innerHTML=`<div class="mgtop"><b class="mgt"></b><span class="mgs"></span></div><canvas class="mgc" width="640" height="360"></canvas><div class="mgmsg"></div><div class="mgbtns"></div><button class="mgskip">${tx('운에 맡기기','Leave it to luck')}</button>`;
   document.body.appendChild(ov);const cv=ov.querySelector('canvas'),c=cv.getContext('2d'),W=640,H=360;const $t=ov.querySelector('.mgt'),$s=ov.querySelector('.mgs'),$m=ov.querySelector('.mgmsg'),$b=ov.querySelector('.mgbtns');
   let done=false,raf=0,keyH=null;const T0=()=>performance.now();
@@ -1221,8 +1245,9 @@ if(document.fonts&&document.fonts.ready)document.fonts.ready.then(()=>{try{layou
 $('last').addEventListener('click',()=>{if(window.matchMedia('(max-width:600px)').matches)$('logBtn').click()});
 $('bag').addEventListener('click',e=>{const g=e.target.closest('[data-g]');if(g){QOPEN=QOPEN===g.dataset.g?null:g.dataset.g;sfx('pickup');render();return}const b=e.target.closest('[data-b]');if(b)quick(B.find(x=>x.id===b.dataset.b))});
 document.addEventListener('pointerdown',e=>{if(QOPEN&&!e.target.closest('#bag')){QOPEN=null;render()}});
-$('setBtn').addEventListener('click',()=>sheet2(()=>tx('설정','Settings'),()=>`<h4>${tx('언어','Language')}</h4><div class="langsw" style="justify-content:flex-start"><button data-sl="ko" class="${LANG==='ko'?'on':''}">한국어</button><button data-sl="en" class="${LANG==='en'?'on':''}">English</button></div><h4>${tx('소리','Sound')}</h4><div class="langsw" style="justify-content:flex-start"><button data-sm="on" class="${!muted?'on':''}">${tx('켜기','On')}</button><button data-sm="off" class="${muted?'on':''}">${tx('끄기','Off')}</button></div>`));
-$('s2b').addEventListener('click',e=>{const l=e.target.closest('[data-sl]'),m=e.target.closest('[data-sm]');if(l){setLang(l.dataset.sl);SH2&&SH2()}if(m){muted=m.dataset.sm==='off';cgApplyGain();SH2&&SH2()}});
+$('setBtn').addEventListener('click',()=>sheet2(()=>tx('설정','Settings'),()=>`<h4>${tx('언어','Language')}</h4><div class="langsw" style="justify-content:flex-start"><button data-sl="ko" class="${LANG==='ko'?'on':''}">한국어</button><button data-sl="en" class="${LANG==='en'?'on':''}">English</button></div><h4>${tx('배경음악','Music')}</h4><div class="langsw" style="justify-content:flex-start"><button data-mu="on" class="${MUS.on?'on':''}">${tx('켜기','On')}</button><button data-mu="off" class="${!MUS.on?'on':''}">${tx('끄기','Off')}</button></div><div class="volrow${MUS.on?'':' dim'}"><span>🔈</span><input type="range" id="musVol" min="0" max="100" step="5" value="${Math.round(MUS.vol*100)}" aria-label="${tx('배경음악 크기','Music volume')}"><b id="musVolT">${Math.round(MUS.vol*100)}</b></div><h4>${tx('효과음','Sound effects')}</h4><div class="langsw" style="justify-content:flex-start"><button data-sm="on" class="${!muted?'on':''}">${tx('켜기','On')}</button><button data-sm="off" class="${muted?'on':''}">${tx('끄기','Off')}</button></div>`));
+$('s2b').addEventListener('click',e=>{const l=e.target.closest('[data-sl]'),m=e.target.closest('[data-sm]');if(l){setLang(l.dataset.sl);SH2&&SH2()}if(m){muted=m.dataset.sm==='off';try{localStorage.setItem('nanpa_sfx',muted?'0':'1')}catch(e){}if(master)master.gain.value=muted?0:.8;SH2&&SH2()}const mu=e.target.closest('[data-mu]');if(mu){MUS.unlocked=true;musSetOn(mu.dataset.mu==='on');SH2&&SH2()}});
+$('s2b').addEventListener('input',e=>{if(e.target.id!=='musVol')return;const v=+e.target.value/100;musSetVol(v);const t=$('musVolT');if(t)t.textContent=Math.round(v*100);if(v>0&&!MUS.on)musSetOn(true);MUS.unlocked=true;musicTick()});
 $('travel').addEventListener('click',e=>{const b=e.target.closest('[data-tz]');if(!b||busy)return;closePop();const z=b.dataset.tz;if(z==='explore')return act(A.find(x=>x.id==='explore'));if(z!==S.zone)travel(z)});
 let SH2=null;
 function sheet2(title,fn){SH2=()=>{$('s2t').textContent=typeof title==='function'?title():title;$('s2b').innerHTML=fn()};SH2();$('sheet2').hidden=false}
@@ -1719,8 +1744,8 @@ function cgPlayingNow(){
 function cgSync(){const CG=window.NanpaCG;if(CG&&CG.setPlaying)CG.setPlaying(cgPlayingNow())}
 (function(){
   const CG=window.NanpaCG;if(!CG)return;
-  CG.onMuteChange=function(){cgApplyGain()};
-  CG.game={end:end,revive:reviveNow,deathBox:deathBox,newIsland:function(){newGame();S.started=true;buildZone();render();save()},debug:function(){return {ac:AC?AC.state:'none',gain:master?master.gain.value:null,muted:muted,muteAudio:cgMutedNow()}}};
+  CG.onMuteChange=function(){cgApplyGain();try{musicTick()}catch(e){}};
+  CG.game={end:end,revive:reviveNow,deathBox:deathBox,newIsland:function(){newGame();S.started=true;buildZone();render();save()},debug:function(){return {ac:AC?AC.state:'none',gain:master?master.gain.value:null,muted:muted,muteAudio:cgMutedNow(),mus:MUS.ctx?MUS.ctx.state:'none',musGain:MUS.out?MUS.out.gain.value:null,musOn:MUS.on,musVol:MUS.vol,want:MUS.want,cur:MUS.cur}}};
   try{const obs=new MutationObserver(function(){cgSync()});['ov','sheet','sheet2'].forEach(function(id){const el=$(id);if(el)obs.observe(el,{attributes:true,attributeFilter:['hidden']})})}catch(e){}
 })();
 newGame();buildZone();render();requestAnimationFrame(frame);if(!HAS3D)$('game').insertAdjacentHTML('beforeend',(LANG==='en'?'<p class="no3d">The 3D view couldn\'t load. You can keep playing with the \'To do\' button below.</p>':'<p class="no3d">3D 화면을 불러오지 못했다. 아래 \'할 일\' 버튼으로 계속할 수 있다.</p>'));
