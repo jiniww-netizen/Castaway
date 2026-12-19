@@ -1644,22 +1644,37 @@ const cv=$('cv');const wait=ms=>new Promise(r=>setTimeout(r,ms));
 const HAS3D=!!window.THREE;
 let v3b;let T,C,std,ren,scene,cam,sun,hemi,water,wbase,rain,stars,man,parts={},tool,bowStick,stickTop,ZG=null,HOT=[],SIGNS=[],FX={flames:[],smoke:[],fireL:null,sway:[],sparks:[],catches:[]};
 let yaw=0,pitch=.62,dist=22;const env={sky:null,sunC:null,sunI:1,hemiI:.5,night:0};
-const PC={meta:{},tex:{},sp:null,flip:false,cur:''};
+const PC={meta:{},tex:{},sp:null,flip:false,cur:'',tier:1};
+/* 차림 단계: 밀짚모자(4) > 가죽 조끼(3) > 신발(2) > 맨몸(1). 아이템을 만들거나 입으면 다음 프레임에 바로 바뀐다 */
+function pcTier(){return has('hat')?4:has('vest')?3:(has('sandal')||has('boots')||has('moc'))?2:1}
 function pcTick(t,k,e){const sp=PC.sp;if(!sp)return;const M=PC.meta,[px,pz]=S.pos;
   let n='idle',f=0,cy=null,lift=0;const water=zh(px,pz)<-.3;
-  if(water&&!k){n='swim';f=Math.floor(t*12)%M.swim.n;cy=.5;lift=(Math.max(-.02,zh(px,pz)*0)+.05-man.position.y)/1.15}
-  else if(S.walking||k==='climb'){n='walk';f=Math.floor(t*24)%M.walk.n}
-  else if(k==='chop'||k==='dig'){n='chop';f=Math.floor(e/1000*14)%M.chop.n}
-  else if(k==='search'||k==='craft'||k==='rub'||(k==='fish'&&!has('rod'))){n='search';const q=Math.floor(e/1000*12);if(q<36)f=q;else{const p=(q-36)%40;f=p<20?36-p:16+(p-20)}}
-  else if(k==='rest'){n='sleep';f=Math.floor(t*10)%M.sleep.n;lift=.55/1.15}
+  if(water&&!k){n='swim';cy=.5;lift=(Math.max(-.02,zh(px,pz)*0)+.05-man.position.y)/1.15}
+  else if(S.walking){n='walk'}
+  else if(k==='climb'){n='climb'}
+  else if(k==='chop'){n='chop'}
+  else if(k==='dig'||k==='search'||k==='craft'||k==='rub'||(k==='fish'&&!has('rod'))){n='search'}
+  else if(k==='rest'){n='sleep';lift=.55/1.15}
   /* 바라보는 쪽: 몸이 화면 오른쪽을 향하면 그림을 뒤집는다 (원래 그림은 왼쪽을 본다) */
   const ry=man.rotation.y;v3.copy(man.position).project(cam);const sx=v3.x;v3.set(man.position.x+Math.sin(ry),man.position.y,man.position.z+Math.cos(ry)).project(cam);const dx=v3.x-sx;if(Math.abs(dx)>.004)PC.flip=dx>0;
-  const m=M[n],tx=PC.tex[n];if(!m||!tx)return;if(sp.material.map!==tx){sp.material.map=tx;sp.material.needsUpdate=true}
-  const c=f%m.cols,r=Math.floor(f/m.cols);tx.repeat.set((PC.flip?-1:1)/m.cols,1/m.rows);tx.offset.set((c+(PC.flip?1:0))/m.cols,1-(r+1)/m.rows);
+  const m=M[n],tx=PC.tex[n];if(!m||!tx)return;
+  const tier=pcTier();PC.tier=tier;PC.cur=n;
+  const row=m.rows>1?Math.min(m.rows,tier)-1:0;
+  const nf=m.n||1,fps=m.fps||5;
+  if(n==='idle')f=0;else if(n==='walk'||n==='climb'||n==='swim')f=Math.floor(t*fps)%nf;else f=Math.floor(e/1000*fps)%nf;
+  if(sp.material.map!==tx){sp.material.map=tx;sp.material.needsUpdate=true}
+  tx.repeat.set((PC.flip?-1:1)/m.cols,1/m.rows);tx.offset.set((f+(PC.flip?1:0))/m.cols,1-(row+1)/m.rows);
   const H=2.45/1.15*(m.h/258),W=H*m.w/m.h,br=n==='idle'?1+.012*Math.sin(t*2.2):1;sp.scale.set(W,H*br,1);
   sp.center.set(PC.flip?1-m.cx:m.cx,cy!=null?cy:1-m.foot);sp.position.set(0,lift,0);
+  if(tool&&tool.visible)tool.visible=false; /* 그림에 도끼가 들어 있어 3D 도구는 숨긴다 */
   const nt=env.night||0,b=1-.5*nt,col=sp.material.color;col.setRGB(b,b,b*(1+.15*nt));
   const tp=S.temp||36.8;if(tp>=37.8)col.lerp(tc2.set(0xff8a7a),Math.min(.35,(tp-37.8)/2));else if(tp<=35.8)col.lerp(tc2.set(0x9fb8ff),.3);if(S.sick>0)col.lerp(tc2.set(0xb8d890),.25)}
+window.NanpaPC={tier:function(){return pcTier()},action:function(){return PC.cur},meta:function(){return PC.meta},
+  state:function(){var s=PC.sp;if(!s)return null;var m=s.material.map;return {tier:pcTier(),action:PC.cur,map:m&&m.image?(m.image.currentSrc||m.image.src||''):'',
+    repeat:m?[+m.repeat.x.toFixed(5),+m.repeat.y.toFixed(5)]:null,offset:m?[+m.offset.x.toFixed(5),+m.offset.y.toFixed(5)]:null,
+    row:m?Math.round((PC.meta[PC.cur]?PC.meta[PC.cur].rows:1)*(1-m.offset.y)-1):null,scale:[+s.scale.x.toFixed(3),+s.scale.y.toFixed(3)],
+    center:[+s.center.x.toFixed(3),+s.center.y.toFixed(3)],pos:[+s.position.x.toFixed(3),+s.position.y.toFixed(3)],visible:s.visible}},
+  dbg:function(o){o=o||{};var w=S.walking,p=S.pos;try{if(o.pos)S.pos=o.pos;if(o.walk)S.walking=true;pcTick(performance.now()/1000,o.k||'',o.e||0);return window.NanpaPC.state()}finally{S.walking=w;S.pos=p}}};
 let leafM,trunkM,rockM,frond;
 function seeded(a){return()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
 let rz=Math.random;
@@ -1732,7 +1747,7 @@ water=new T.Mesh(wg,new T.MeshStandardMaterial({color:0x1d9fb2,transparent:true,
 /* 그림 캐릭터: 영상에서 뽑은 동작을 이어 붙여 보여 준다. 3D 몸은 보이지 않게 두고 그림자만 남긴다 */
 {const keep=new Set();[parts.rod,bowStick,parts.sweat].forEach(o=>o&&o.traverse(c=>keep.add(c)));
  man.traverse(o=>{if(o.isMesh&&!keep.has(o)){o.material=o.material.clone();o.material.colorWrite=false;o.material.depthWrite=false}});
- PC.meta={"idle": {"w": 168, "h": 258, "cols": 1, "rows": 1, "n": 1, "foot": 0.972, "cx": 0.526}, "walk": {"w": 168, "h": 258, "cols": 12, "rows": 2, "n": 22, "foot": 0.958, "cx": 0.526}, "chop": {"w": 168, "h": 258, "cols": 12, "rows": 4, "n": 48, "foot": 0.973, "cx": 0.526}, "search": {"w": 168, "h": 258, "cols": 12, "rows": 4, "n": 48, "foot": 0.973, "cx": 0.526}, "sleep": {"w": 261, "h": 144, "cols": 7, "rows": 6, "n": 36, "foot": 0.976, "cx": 0.459}, "swim": {"w": 197, "h": 154, "cols": 10, "rows": 3, "n": 22, "foot": 0.902, "cx": 0.497}};
+ PC.meta={"idle": {"w": 200, "h": 288, "cols": 1, "rows": 4, "n": 1, "fps": 0, "foot": 0.945, "cx": 0.5}, "walk": {"w": 200, "h": 288, "cols": 20, "rows": 4, "n": 20, "fps": 5, "foot": 0.945, "cx": 0.5}, "climb": {"w": 216, "h": 288, "cols": 20, "rows": 4, "n": 20, "fps": 5, "foot": 0.945, "cx": 0.5}, "chop": {"w": 224, "h": 320, "cols": 20, "rows": 4, "n": 20, "fps": 5, "foot": 0.945, "cx": 0.5}, "search": {"w": 244, "h": 288, "cols": 20, "rows": 4, "n": 20, "fps": 5, "foot": 0.945, "cx": 0.5}, "sleep": {"w": 268, "h": 152, "cols": 16, "rows": 4, "n": 16, "fps": 4, "foot": 1.0, "cx": 0.5}, "swim": {"w": 204, "h": 160, "cols": 20, "rows": 1, "n": 20, "fps": 5, "foot": 1.0, "cx": 0.5}};
  const ld=new T.TextureLoader();for(const n in PC.meta){const m=PC.meta[n],tx=ld.load('pc_'+n+'.webp');tx.repeat.set(1/m.cols,1/m.rows);tx.minFilter=T.LinearFilter;tx.generateMipmaps=false;PC.tex[n]=tx}
  PC.sp=new T.Sprite(new T.SpriteMaterial({map:PC.tex.idle,transparent:true,alphaTest:.08,toneMapped:false,fog:false}));PC.sp.renderOrder=2;man.add(PC.sp)}
 }
